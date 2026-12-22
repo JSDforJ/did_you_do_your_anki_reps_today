@@ -85,6 +85,8 @@ final class ReviewOverlay {
     private boolean busy, released, answerSide;
     /** The review was dismissed while its card was still being fetched. */
     private boolean aborted;
+    /** Bumped for every review; a worker from an older review must not touch the current one. */
+    private int session;
     /** A session has ended and its last answer is being handed to AnkiDroid. */
     private boolean ended;
     private Anki.Card card;
@@ -156,6 +158,7 @@ final class ReviewOverlay {
         busy = true;
         this.trigger = trigger;
         this.canLeave = canLeave;
+        final int mine = ++session;
         List<Long> deck = prefs.decks();
         goal = Math.max(0, cards);
         done = 0;
@@ -167,7 +170,10 @@ final class ReviewOverlay {
             String why = problem;
             boolean sync = first != null && Sync.wanted(context);
             main.post(() -> {
-                if (released || aborted) { busy = false; return; }
+                if (released || aborted || mine != session) {
+                    if (mine == session) busy = false;
+                    return;
+                }
                 if (first == null) {
                     busy = false;
                     if (explain) Toast.makeText(context, why, Toast.LENGTH_LONG).show();
@@ -177,26 +183,45 @@ final class ReviewOverlay {
                 attach();
                 if (!sync) { busy = false; showQuestion(first); return; }
                 header.setText("Syncing with AnkiWeb…");   // covers AnkiDroid's deck screen while it syncs
-                io.execute(() -> {
-                    Anki.Card c = first;
-                    if (Sync.syncAndWait(context)) {
-                        try { c = anki.nextCard(deck); } catch (RuntimeException ignored) { }   // carry on with the card we have
-                    }
-                    Anki.Card card = c;
-                    main.post(() -> {
-                        busy = false;
-                        if (released || aborted) return;
-                        if (card == null) {
-                            if (explain) Toast.makeText(context, "Nothing due.", Toast.LENGTH_LONG).show();
-                            hide(Outcome.NOTHING);
-                            return;
-                        }
-                        showQuestion(card);
-                    });
-                });
+                syncThenShow(mine, first, deck, explain);
             });
         });
         return true;
+    }
+
+    /** Waits for the sync off the io thread, so leaving during it frees the overlay at once, then shows the card. */
+    private void syncThenShow(int mine, Anki.Card first, List<Long> deck, boolean explain) {
+        Thread waiter = new Thread(() -> {
+            boolean synced = false;
+            try { synced = Sync.syncAndWait(context); } catch (RuntimeException ignored) { }
+            boolean free = synced;
+            main.post(() -> {
+                if (released || aborted || mine != session) return;
+                if (!free) { fetched(first, explain); return; }
+                io.execute(() -> {
+                    Anki.Card c = first;
+                    try { c = anki.nextCard(deck); } catch (RuntimeException ignored) { }   // carry on with the card we have
+                    Anki.Card card = c;
+                    main.post(() -> {
+                        if (released || aborted || mine != session) return;
+                        fetched(card, explain);
+                    });
+                });
+            });
+        }, "anki-sync");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    /** The card fetched after the sync (or the one fetched before it, when the wait timed out); null = nothing due. */
+    private void fetched(Anki.Card card, boolean explain) {
+        busy = false;
+        if (card == null) {
+            if (explain) Toast.makeText(context, "Nothing due.", Toast.LENGTH_LONG).show();
+            hide(Outcome.NOTHING);
+            return;
+        }
+        showQuestion(card);
     }
 
     /** The service is going away: never show again and remove any window. */
@@ -211,6 +236,7 @@ final class ReviewOverlay {
         if (root == null) return;
         aborted = true;
         ended = true;
+        busy = false;
         main.removeCallbacksAndMessages(null);
         stopSound();
         wm.removeViewImmediate(root);

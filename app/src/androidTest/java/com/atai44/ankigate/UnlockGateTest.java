@@ -511,6 +511,7 @@ public class UnlockGateTest {
     }
 
     @Test public void afterSyncIsSkippedWhileAnkiDroidWouldRefuseIt() throws Exception {
+        Assume.assumeTrue(online());
         long deck = deckWith("nosync", 1);
         enable(deck, 1);
         prefs.setSync(true);
@@ -523,6 +524,7 @@ public class UnlockGateTest {
         device.wait(Until.findObject(easeButton("Good")), 10_000).click();
         assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
         long asked = prefs.lastSync();   // the before-sync, moments ago
+        assertTrue("the before-sync was asked for", asked > 0);
         Thread.sleep(15_000);            // the last answer is handed over after the 10 s Undo window
         assertEquals("AnkiDroid would refuse a second sync, so none was asked for", asked, prefs.lastSync());
         assertEquals(before + 1, settledReps(deck, before + 1));
@@ -567,8 +569,29 @@ public class UnlockGateTest {
             device.findObject(By.text("Skip")).click(ReviewOverlay.SKIP_HOLD_MS + 3_000);   // the app may be used until it's left
             assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
             Thread.sleep(20_000);   // the answer is saved, the after-sync brings AnkiDroid up, and it closes again
+            assertTrue("the after-sync was asked for", prefs.lastSync() > System.currentTimeMillis());
             assertNull("AnkiDroid coming up for the sync must not count as leaving the app", device.wait(Until.findObject(By.text("Show answer")), 10_000));
             assertNotNull("the app is still in front", device.wait(Until.findObject(By.pkg(clock).depth(0)), 20_000));
+        } finally {
+            shell("settings put secure enabled_accessibility_services '" + before + "'");
+            device.pressHome();
+        }
+    }
+
+    @Test public void leavingWhileSyncingFreesTheOverlayForTheNextReview() throws Exception {
+        long deck = deckWith("leavesync2", 1);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        String clock = "com.android.deskclock";
+        prefs.setTargets(Collections.singletonList(new Prefs.Target(false, clock, "Clock", Prefs.Target.UNTIL_DONE, 1)));
+        String before = watcherOn(true);
+        try {
+            shell("monkey -p " + clock + " -c android.intent.category.LAUNCHER 1");
+            assertNotNull(device.wait(Until.findObject(By.text("Syncing with AnkiWeb…")), SHOW_TIMEOUT));
+            device.findObject(By.text("Leave")).click();
+            assertTrue(device.wait(Until.gone(By.text("Syncing with AnkiWeb…")), GONE_TIMEOUT));
+            assertTrue("the overlay is free for the next review at once", GateService.request(Trigger.MANUAL, 1, false, outcome -> { }));
         } finally {
             shell("settings put secure enabled_accessibility_services '" + before + "'");
             device.pressHome();

@@ -79,6 +79,7 @@ public class WatchService extends AccessibilityService {
         String pkg = root.getPackageName().toString();
         if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui")) return null;
         if (pkg.equals(Anki.PACKAGE) && Sync.popup()) return null;   // our sync brought it up: the app wasn't left
+        Sync.popupGone();   // any other app in front means AnkiDroid's sync screen is gone
         if (!pkg.equals(foreground)) {
             foreground = pkg;
             site = "";

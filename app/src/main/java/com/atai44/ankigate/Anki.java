@@ -207,17 +207,10 @@ final class Anki {
         }
     }
 
-    /** Asks AnkiDroid something cheap, giving up after {@code timeoutMs}; false if it didn't answer in time. */
-    boolean answers(long timeoutMs) {
-        android.os.CancellationSignal cancel = new android.os.CancellationSignal();
-        android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
-        timer.postDelayed(cancel::cancel, timeoutMs);
-        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id"}, null, null, null, cancel)) {
+    /** Asks AnkiDroid something cheap; blocks while a sync holds its collection, so it answers when the sync is over. */
+    boolean answers() {
+        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id"}, null, null, null)) {
             return true;
-        } catch (android.os.OperationCanceledException e) {
-            return false;
-        } finally {
-            timer.removeCallbacksAndMessages(null);
         }
     }
 

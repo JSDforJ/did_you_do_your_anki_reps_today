@@ -14,6 +14,17 @@ final class Prefs {
     boolean enabled() { return p.getBoolean("enabled", false); }
     void setEnabled(boolean on) { p.edit().putBoolean("enabled", on).apply(); }
 
+    /** The setting is off until the user turns it on. */
+    static final boolean SYNC_DEFAULT = false;
+
+    /** Sync AnkiDroid with AnkiWeb before and after a forced rep. Off until the user turns it on. */
+    boolean sync() { return p.getBoolean("sync", SYNC_DEFAULT); }
+    void setSync(boolean on) { p.edit().putBoolean("sync", on).apply(); }
+
+    /** When AnkiDroid last let go of a sync we asked for, or a time after which it may have; 0 if never. */
+    long lastSync() { return p.getLong("last_sync", 0); }
+    void setLastSync(long at) { p.edit().putLong("last_sync", at).apply(); }
+
     /** Decks in priority order: each unlock takes a card from the first one with something due. Empty = AnkiDroid's current deck. */
     List<Long> decks() {
         ArrayList<Long> ids = new ArrayList<>();

@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
                     .show();
         });
         toggle("Exclude new cards", prefs.excludeNew(), on -> { prefs.setExcludeNew(on); Progress.refresh(this, null); });
+        toggle("Sync with AnkiWeb", prefs.sync(), prefs::setSync);
         media();
         if (!Anki.refreshesAfterOutsideAnswers(anki.version())) {
             action("Update AnkiDroid (" + anki.version() + " doesn't notice outside reviews)", () -> open(

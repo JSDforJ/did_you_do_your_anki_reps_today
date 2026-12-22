@@ -548,6 +548,7 @@ final class ReviewOverlay {
         again.ease = 0;
         trigger = pending.trigger;
         pending = null;
+        ended = false;
         held = 0;
         listener.answered();
         main.removeCallbacks(undoTimeout);
@@ -575,6 +576,7 @@ final class ReviewOverlay {
                 anki.answer(p.card, p.ease, p.millis);
                 if (pending == null) held = 0;
                 stats.recordAnswer(p.trigger, p.millis);
+                if (ended && pending == null) Sync.after(context);
             } catch (RuntimeException e) {
                 error = e.getMessage() == null || e.getMessage().isEmpty() ? "Couldn't save the answer in AnkiDroid." : e.getMessage();
             }

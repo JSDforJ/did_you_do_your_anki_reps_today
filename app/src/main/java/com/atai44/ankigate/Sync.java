@@ -5,7 +5,10 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.widget.Toast;
 
 /** Asking AnkiDroid to sync with AnkiWeb, within the limits it puts on that. */
 final class Sync {
@@ -45,6 +48,14 @@ final class Sync {
 
     /** True while AnkiDroid's deck screen may be up because we asked it to sync. */
     static boolean popup() { return SystemClock.elapsedRealtime() < popupUntil; }
+
+    /** Asks AnkiDroid to sync without waiting; does nothing if AnkiDroid would refuse or the phone is offline. */
+    static void after(Context context) {
+        if (!wanted(context) || !ask(context)) return;
+        new Prefs(context).setLastSync(System.currentTimeMillis() + CUSHION_MS);
+        popupUntil = SystemClock.elapsedRealtime() + POPUP_MS;
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(context, "Syncing with AnkiWeb…", Toast.LENGTH_SHORT).show());
+    }
 
     /** Fires AnkiDroid's sync intent; false if it has no app to take it. */
     private static boolean ask(Context context) {

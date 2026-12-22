@@ -510,6 +510,71 @@ public class UnlockGateTest {
         }
     }
 
+    @Test public void afterSyncIsSkippedWhileAnkiDroidWouldRefuseIt() throws Exception {
+        long deck = deckWith("nosync", 1);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        long before = totalReps(deck);
+
+        unlock();
+        assertNotNull(device.wait(Until.findObject(By.text("Show answer")), SHOW_TIMEOUT));
+        device.findObject(By.text("Show answer")).click();
+        device.wait(Until.findObject(easeButton("Good")), 10_000).click();
+        assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
+        long asked = prefs.lastSync();   // the before-sync, moments ago
+        Thread.sleep(15_000);            // the last answer is handed over after the 10 s Undo window
+        assertEquals("AnkiDroid would refuse a second sync, so none was asked for", asked, prefs.lastSync());
+        assertEquals(before + 1, settledReps(deck, before + 1));
+    }
+
+    @Test public void afterSyncIsAskedForOnceTheGapHasPassed() throws Exception {
+        Assume.assumeTrue(online());
+        long deck = deckWith("after", 1);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        long before = totalReps(deck);
+
+        unlock();
+        assertNotNull(device.wait(Until.findObject(By.text("Show answer")), SHOW_TIMEOUT));
+        // as after a session that lasted longer than two minutes
+        prefs.setLastSync(System.currentTimeMillis() - Sync.REFUSED_MS - Sync.MARGIN_MS - 1_000);
+        device.findObject(By.text("Show answer")).click();
+        device.wait(Until.findObject(easeButton("Good")), 10_000).click();
+        assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
+        Thread.sleep(15_000);
+        assertTrue("the after-sync was asked for", prefs.lastSync() > System.currentTimeMillis());
+        assertEquals(before + 1, settledReps(deck, before + 1));
+    }
+
+    @Test public void afterSyncPopUpDoesNotCountAsLeavingTheApp() throws Exception {
+        Assume.assumeTrue(online());
+        long deck = deckWith("popup", 2);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        String clock = "com.android.deskclock";
+        prefs.setTargets(Collections.singletonList(new Prefs.Target(false, clock, "Clock", Prefs.Target.UNTIL_DONE, 1)));
+        String before = watcherOn(true);
+        try {
+            shell("monkey -p " + clock + " -c android.intent.category.LAUNCHER 1");
+            assertNotNull(device.wait(Until.findObject(By.text("Show answer")), SHOW_TIMEOUT));
+            device.findObject(By.text("Show answer")).click();
+            device.wait(Until.findObject(easeButton("Easy")), 10_000).click();   // answered; the second card shows
+            assertNotNull(device.wait(Until.findObject(By.text("Show answer")), SHOW_TIMEOUT));
+            prefs.setLastSync(System.currentTimeMillis() - Sync.REFUSED_MS - Sync.MARGIN_MS - 1_000);
+            device.findObject(By.text("Skip")).click(ReviewOverlay.SKIP_HOLD_MS + 3_000);   // the app may be used until it's left
+            assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
+            Thread.sleep(20_000);   // the answer is saved, the after-sync brings AnkiDroid up, and it closes again
+            assertNull("AnkiDroid coming up for the sync must not count as leaving the app", device.wait(Until.findObject(By.text("Show answer")), 10_000));
+            assertNotNull("the app is still in front", device.wait(Until.findObject(By.pkg(clock).depth(0)), 20_000));
+        } finally {
+            shell("settings put secure enabled_accessibility_services '" + before + "'");
+            device.pressHome();
+        }
+    }
+
     /** Switches the app/website watcher on; returns the previous setting so it can be put back. */
     private String watcherOn(boolean on) throws Exception {
         String before = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -521,6 +586,13 @@ public class UnlockGateTest {
         for (int i = 0; i < 40 && !WatchService.enabled(context); i++) Thread.sleep(250);
         Thread.sleep(3_000);
         return before == null ? "" : before;
+    }
+
+    private boolean online() {
+        android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network network = cm == null ? null : cm.getActiveNetwork();
+        android.net.NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+        return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     // --- helpers ---

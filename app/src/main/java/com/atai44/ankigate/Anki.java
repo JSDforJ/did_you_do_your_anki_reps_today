@@ -207,6 +207,20 @@ final class Anki {
         }
     }
 
+    /** Asks AnkiDroid something cheap, giving up after {@code timeoutMs}; false if it didn't answer in time. */
+    boolean answers(long timeoutMs) {
+        android.os.CancellationSignal cancel = new android.os.CancellationSignal();
+        android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+        timer.postDelayed(cancel::cancel, timeoutMs);
+        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id"}, null, null, null, cancel)) {
+            return true;
+        } catch (android.os.OperationCanceledException e) {
+            return false;
+        } finally {
+            timer.removeCallbacksAndMessages(null);
+        }
+    }
+
     private long reps(Card card) {
         try (Cursor c = resolver.query(cardUri(card.noteId, card.ord), new String[] {"reps"}, null, null, null)) {
             if (c == null || !c.moveToFirst()) throw new IllegalStateException("Card not found");

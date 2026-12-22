@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Only used to fetch the icon of a website added under "Apps and websites", from that website itself. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To skip syncing when the phone is offline. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Optional: to show pictures and play audio from AnkiDroid's media folder. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 

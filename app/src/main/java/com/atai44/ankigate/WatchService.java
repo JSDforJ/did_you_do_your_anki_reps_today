@@ -78,6 +78,7 @@ public class WatchService extends AccessibilityService {
         if (root == null || root.getPackageName() == null) return null;
         String pkg = root.getPackageName().toString();
         if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui")) return null;
+        if (pkg.equals(Anki.PACKAGE) && Sync.popup()) return null;   // our sync brought it up: the app wasn't left
         if (!pkg.equals(foreground)) {
             foreground = pkg;
             site = "";

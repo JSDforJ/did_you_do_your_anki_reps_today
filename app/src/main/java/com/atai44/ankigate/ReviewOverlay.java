@@ -83,6 +83,10 @@ final class ReviewOverlay {
     private MediaPlayer player;
     private List<String> sounds = Collections.emptyList();
     private boolean busy, released, answerSide;
+    /** The review was dismissed while its card was still being fetched. */
+    private boolean aborted;
+    /** A session has ended and its last answer is being handed to AnkiDroid. */
+    private boolean ended;
     private Anki.Card card;
     private long shownAt;
 
@@ -147,7 +151,8 @@ final class ReviewOverlay {
             listener.closed(trigger, Outcome.NOTHING);
             return true;
         }
-        flush();   // an answer still waiting for its Undo chance goes to AnkiDroid before the next card is asked for
+        ended = aborted = false;
+        flush();
         busy = true;
         this.trigger = trigger;
         this.canLeave = canLeave;
@@ -158,18 +163,37 @@ final class ReviewOverlay {
             Anki.Card next = null;
             String problem = "Nothing due.";
             try { next = anki.nextCard(deck); } catch (RuntimeException e) { problem = "Couldn't reach AnkiDroid."; }
-            Anki.Card c = next;
+            Anki.Card first = next;
             String why = problem;
+            boolean sync = first != null && Sync.wanted(context);
             main.post(() -> {
-                busy = false;
-                if (released) return;
-                if (c == null) {
+                if (released || aborted) { busy = false; return; }
+                if (first == null) {
+                    busy = false;
                     if (explain) Toast.makeText(context, why, Toast.LENGTH_LONG).show();
                     listener.closed(trigger, Outcome.NOTHING);
                     return;
                 }
                 attach();
-                showQuestion(c);
+                if (!sync) { busy = false; showQuestion(first); return; }
+                header.setText("Syncing with AnkiWeb…");   // covers AnkiDroid's deck screen while it syncs
+                io.execute(() -> {
+                    Anki.Card c = first;
+                    if (Sync.syncAndWait(context)) {
+                        try { c = anki.nextCard(deck); } catch (RuntimeException ignored) { }   // carry on with the card we have
+                    }
+                    Anki.Card card = c;
+                    main.post(() -> {
+                        busy = false;
+                        if (released || aborted) return;
+                        if (card == null) {
+                            if (explain) Toast.makeText(context, "Nothing due.", Toast.LENGTH_LONG).show();
+                            hide(Outcome.NOTHING);
+                            return;
+                        }
+                        showQuestion(card);
+                    });
+                });
             });
         });
         return true;
@@ -185,6 +209,8 @@ final class ReviewOverlay {
 
     private void hide(Outcome outcome) {
         if (root == null) return;
+        aborted = true;
+        ended = true;
         main.removeCallbacksAndMessages(null);
         stopSound();
         wm.removeViewImmediate(root);

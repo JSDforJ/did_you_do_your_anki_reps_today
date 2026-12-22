@@ -69,6 +69,8 @@ public class UnlockGateTest {
         shell("settings put system screen_off_timeout 1800000");
         shell("locksettings set-disabled false");   // a swipe lock screen, like most phones
         prefs = new Prefs(context);
+        prefs.setSync(false);
+        prefs.setLastSync(0);
         prefs.setRemindMinutes(0);
         prefs.setTargets(Collections.emptyList());
         GateService.stop(context);
@@ -77,6 +79,8 @@ public class UnlockGateTest {
 
     @After public void tearDown() throws Exception {
         prefs.setEnabled(false);
+        prefs.setSync(false);
+        prefs.setLastSync(0);
         GateService.stop(context);
         device.waitForIdle();
     }
@@ -461,6 +465,45 @@ public class UnlockGateTest {
             device.pressHome();   // on a real phone this is a tap on the navigation bar
             device.click(device.getDisplayWidth() / 2, device.getDisplayHeight() / 3);
             assertNull("taps after leaving the app ask for nothing", device.wait(Until.findObject(By.text("Show answer")), 8_000));
+        } finally {
+            shell("settings put secure enabled_accessibility_services '" + before + "'");
+            device.pressHome();
+        }
+    }
+
+    @Test public void syncIsAskedForBeforeTheCardAndTheReviewStillWorks() throws Exception {
+        long deck = deckWith("sync", 2);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        long before = totalReps(deck);
+
+        unlock();
+        assertNotNull("the review screen covers AnkiDroid while it syncs", device.wait(Until.findObject(By.text("Syncing with AnkiWeb…")), SHOW_TIMEOUT));
+        assertNotNull("card should cover the screen after unlock", device.wait(Until.findObject(By.text("Show answer")), SHOW_TIMEOUT));
+        device.findObject(By.text("Show answer")).click();
+        device.wait(Until.findObject(easeButton("Good")), 10_000).click();
+        assertTrue(device.wait(Until.gone(By.text("Show answer")), GONE_TIMEOUT));
+        assertEquals(before + 1, settledReps(deck, before + 1));
+        assertTrue("AnkiDroid was asked to sync before the card", prefs.lastSync() > 0);
+    }
+
+    @Test public void leavingWhileSyncingEndsTheReview() throws Exception {
+        long deck = deckWith("leavesync", 1);
+        enable(deck, 1);
+        prefs.setSync(true);
+        prefs.setLastSync(0);
+        String clock = "com.android.deskclock";
+        prefs.setTargets(Collections.singletonList(new Prefs.Target(false, clock, "Clock", Prefs.Target.UNTIL_DONE, 1)));
+        String before = watcherOn(true);
+        try {
+            long reps = totalReps(deck);
+            shell("monkey -p " + clock + " -c android.intent.category.LAUNCHER 1");
+            assertNotNull(device.wait(Until.findObject(By.text("Syncing with AnkiWeb…")), SHOW_TIMEOUT));
+            device.findObject(By.text("Leave")).click();
+            assertTrue(device.wait(Until.gone(By.text("Syncing with AnkiWeb…")), GONE_TIMEOUT));
+            assertNull("no card appears after leaving", device.wait(Until.findObject(By.text("Show answer")), 8_000));
+            assertEquals(reps, totalReps(deck));
         } finally {
             shell("settings put secure enabled_accessibility_services '" + before + "'");
             device.pressHome();

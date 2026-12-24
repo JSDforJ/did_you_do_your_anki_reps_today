@@ -3,7 +3,9 @@ package com.atai44.ankigate;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import java.util.ArrayList;
@@ -14,9 +16,10 @@ import org.json.JSONArray;
 final class Anki {
     static final String PACKAGE = "com.ichi2.anki";
     static final String PERMISSION = PACKAGE + ".permission.READ_WRITE_DATABASE";
-    private static final Uri BASE = Uri.parse("content://" + PACKAGE + ".flashcards");
-    private static final Uri DECKS = Uri.withAppendedPath(BASE, "decks");
-    private static final Uri SCHEDULE = Uri.withAppendedPath(BASE, "schedule");
+    /** Known ids offered alongside any other installed app that exposes the flashcards provider. */
+    private static final String[] KNOWN_PACKAGES = {
+            PACKAGE, PACKAGE + ".debug", PACKAGE + ".beta", PACKAGE + ".alpha", PACKAGE + ".parallel"
+    };
 
     static final class Deck {
         final long id;
@@ -80,15 +83,90 @@ final class Anki {
 
     private final Context context;
     private final ContentResolver resolver;
+    private final String packageName;
+    private final String permission;
+    private final Uri base;
+    private final Uri decksUri;
+    private final Uri scheduleUri;
 
     Anki(Context context) {
         this.context = context;
         this.resolver = context.getContentResolver();
+        this.packageName = new Prefs(context).ankiPackage();
+        String authority = null, perm = null;
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS);
+            if (info.providers != null) for (ProviderInfo provider : info.providers) {
+                if (provider.authority == null || !provider.authority.contains("flashcards")) continue;
+                boolean preferred = provider.authority.equals(packageName + ".flashcards")
+                        || provider.authority.equals(PACKAGE + ".flashcards");
+                if (authority == null || preferred) {
+                    authority = provider.authority;
+                    perm = provider.readPermission != null ? provider.readPermission : provider.writePermission;
+                }
+            }
+        } catch (PackageManager.NameNotFoundException ignored) { }
+        if (authority == null) authority = packageName + ".flashcards";
+        if (perm == null) perm = packageName + ".permission.READ_WRITE_DATABASE";
+        this.permission = perm;
+        this.base = Uri.parse("content://" + authority);
+        this.decksUri = Uri.withAppendedPath(base, "decks");
+        this.scheduleUri = Uri.withAppendedPath(base, "schedule");
+    }
+
+    String packageName() { return packageName; }
+    String permission() { return permission; }
+
+    /** The app's own name, or its package id if it isn't installed. */
+    String label() {
+        try {
+            PackageManager pm = context.getPackageManager();
+            CharSequence label = pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0));
+            return label == null || label.length() == 0 ? packageName : label.toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return packageName;
+        }
+    }
+
+    /** A plausible Android package id, e.g. com.ichi2.anki. */
+    static boolean validPackage(String id) {
+        return id != null && id.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+    }
+
+    /**
+     * Installed apps to offer: the default AnkiDroid first (when present), other known
+     * AnkiDroid build variants, then any installed app exposing a flashcards provider.
+     */
+    static List<String> installedPackages(Context context) {
+        PackageManager pm = context.getPackageManager();
+        ArrayList<String> out = new ArrayList<>();
+        for (String id : KNOWN_PACKAGES) {
+            try {
+                pm.getPackageInfo(id, 0);
+                if (!out.contains(id)) out.add(id);
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        ArrayList<String> others = new ArrayList<>();
+        // The manifest's launcher intent query makes these installed packages visible on Android 11+.
+        for (PackageInfo info : pm.getInstalledPackages(PackageManager.GET_PROVIDERS)) {
+            if (info.packageName == null || out.contains(info.packageName) || others.contains(info.packageName)) continue;
+            if (info.providers == null) continue;
+            for (ProviderInfo provider : info.providers) {
+                if (provider.authority != null && (provider.authority.endsWith(".flashcards")
+                        || provider.authority.equals(PACKAGE + ".flashcards"))) {
+                    others.add(info.packageName);
+                    break;
+                }
+            }
+        }
+        others.sort(String.CASE_INSENSITIVE_ORDER);
+        out.addAll(others);
+        return out;
     }
 
     boolean installed() {
         try {
-            context.getPackageManager().getPackageInfo(PACKAGE, 0);
+            context.getPackageManager().getPackageInfo(packageName, 0);
             return true;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
@@ -96,12 +174,12 @@ final class Anki {
     }
 
     boolean hasPermission() {
-        return context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     List<Deck> decks() {
         ArrayList<Deck> decks = new ArrayList<>();
-        try (Cursor c = resolver.query(DECKS, new String[] {"deck_id", "deck_name", "deck_count"}, null, null, null)) {
+        try (Cursor c = resolver.query(decksUri, new String[] {"deck_id", "deck_name", "deck_count"}, null, null, null)) {
             if (c == null) throw new IllegalStateException("AnkiDroid did not answer");
             while (c.moveToNext()) decks.add(deck(c));
         }
@@ -173,7 +251,7 @@ final class Anki {
         boolean current = deckId == 0 || deckId == selectedDeck();
         String selection = "limit=" + limit + (current ? "" : ",deckID=" + deckId);
         ArrayList<Object[]> out = new ArrayList<>();
-        try (Cursor c = resolver.query(SCHEDULE, new String[] {"note_id", "ord", "button_count", "next_review_times"}, selection, null, null)) {
+        try (Cursor c = resolver.query(scheduleUri, new String[] {"note_id", "ord", "button_count", "next_review_times"}, selection, null, null)) {
             if (c == null) throw new IllegalStateException("AnkiDroid did not answer");
             while (c.moveToNext()) {
                 int buttons = c.getInt(2);
@@ -191,16 +269,16 @@ final class Anki {
         long selected = selectedDeck();
         for (Deck d : decks()) {
             if (d.id == selected) continue;
-            try (Cursor c = resolver.query(SCHEDULE, new String[] {"note_id"}, "limit=1,deckID=" + d.id, null, null)) { /* the query is the point */ }
+            try (Cursor c = resolver.query(scheduleUri, new String[] {"note_id"}, "limit=1,deckID=" + d.id, null, null)) { /* the query is the point */ }
             return;
         }
         // No other deck listed: AnkiDroid leaves an empty Default deck (id 1) out of its list, but it is still there.
-        if (selected != 1) try (Cursor c = resolver.query(SCHEDULE, new String[] {"note_id"}, "limit=1,deckID=1", null, null)) { /* as above */ }
+        if (selected != 1) try (Cursor c = resolver.query(scheduleUri, new String[] {"note_id"}, "limit=1,deckID=1", null, null)) { /* as above */ }
     }
 
     /** The deck AnkiDroid itself is on, or -1. */
     private long selectedDeck() {
-        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id"}, null, null, null)) {
+        try (Cursor c = resolver.query(Uri.withAppendedPath(base, "selected_deck"), new String[] {"deck_id"}, null, null, null)) {
             return c != null && c.moveToFirst() ? c.getLong(0) : -1;
         } catch (RuntimeException e) {
             return -1;
@@ -209,7 +287,7 @@ final class Anki {
 
     /** Asks AnkiDroid something cheap; blocks while a sync holds its collection, so it answers when the sync is over. */
     boolean answers() {
-        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id"}, null, null, null)) {
+        try (Cursor c = resolver.query(Uri.withAppendedPath(base, "selected_deck"), new String[] {"deck_id"}, null, null, null)) {
             return true;
         }
     }
@@ -221,8 +299,8 @@ final class Anki {
         }
     }
 
-    private static Uri cardUri(long noteId, int ord) {
-        return BASE.buildUpon().appendPath("notes").appendPath(Long.toString(noteId))
+    private Uri cardUri(long noteId, int ord) {
+        return base.buildUpon().appendPath("notes").appendPath(Long.toString(noteId))
                 .appendPath("cards").appendPath(Integer.toString(ord)).build();
     }
 
@@ -235,11 +313,11 @@ final class Anki {
     private String css(long noteId) {
         try {
             long mid;
-            try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "notes/" + noteId), new String[] {"mid"}, null, null, null)) {
+            try (Cursor c = resolver.query(Uri.withAppendedPath(base, "notes/" + noteId), new String[] {"mid"}, null, null, null)) {
                 if (c == null || !c.moveToFirst()) return "";
                 mid = c.getLong(0);
             }
-            try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "models/" + mid), new String[] {"css"}, null, null, null)) {
+            try (Cursor c = resolver.query(Uri.withAppendedPath(base, "models/" + mid), new String[] {"css"}, null, null, null)) {
                 if (c == null || !c.moveToFirst()) return "";
                 String css = c.getString(0);
                 return css == null ? "" : css;
@@ -266,7 +344,7 @@ final class Anki {
             // Its deck's queue is loaded; if the card isn't the one on top of it, drop the queue instead.
             List<Object[]> top = queue(card.deckId, 1);
             if (top.isEmpty() || (Long) top.get(0)[0] != card.noteId || (Integer) top.get(0)[1] != card.ord) unloadQueue();
-            if (resolver.update(SCHEDULE, v, null, null) != 1) throw new IllegalStateException("AnkiDroid did not record the answer");
+            if (resolver.update(scheduleUri, v, null, null) != 1) throw new IllegalStateException("AnkiDroid did not record the answer");
             if (reps(card) > card.reps) return;
         }
         throw new IllegalStateException("AnkiDroid refused the answer. Open AnkiDroid and try again");
@@ -274,7 +352,7 @@ final class Anki {
 
     /** The deck AnkiDroid itself is on, with what's still due in it (including its subdecks). */
     Deck selected() {
-        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "selected_deck"), new String[] {"deck_id", "deck_name", "deck_count"}, null, null, null)) {
+        try (Cursor c = resolver.query(Uri.withAppendedPath(base, "selected_deck"), new String[] {"deck_id", "deck_name", "deck_count"}, null, null, null)) {
             if (c == null || !c.moveToFirst()) throw new IllegalStateException("AnkiDroid did not answer");
             return deck(c);
         }
@@ -293,7 +371,7 @@ final class Anki {
     /** Cards of this deck (and its subdecks) reviewed so far this Anki day, or -1 if AnkiDroid can't say. */
     int doneToday(Deck deck) {
         String name = deck.name.replace("\\", "\\\\").replace("\"", "\\\"").replace("*", "\\*").replace("_", "\\_");
-        try (Cursor c = resolver.query(Uri.withAppendedPath(BASE, "cards"), new String[] {"_id"}, "rated:1 \"deck:" + name + "\"", null, null)) {
+        try (Cursor c = resolver.query(Uri.withAppendedPath(base, "cards"), new String[] {"_id"}, "rated:1 \"deck:" + name + "\"", null, null)) {
             return c == null ? -1 : c.getCount();
         } catch (RuntimeException e) {
             return -1;   // AnkiDroid older than 2.25 has no card search
@@ -303,7 +381,7 @@ final class Anki {
     /** AnkiDroid's version name, e.g. "2.25.3", or "". */
     String version() {
         try {
-            String v = context.getPackageManager().getPackageInfo(PACKAGE, 0).versionName;
+            String v = context.getPackageManager().getPackageInfo(packageName, 0).versionName;
             return v == null ? "" : v;
         } catch (PackageManager.NameNotFoundException e) {
             return "";

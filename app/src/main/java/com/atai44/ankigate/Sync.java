@@ -101,14 +101,19 @@ final class Sync {
         }
     }
 
-    /** Fires AnkiDroid's sync intent; false if it has no app to take it. */
+    /** Fires the selected Anki app's sync intent; false if it has no app to take it. */
     private static boolean ask(Context context) {
-        try {
-            context.startActivity(new Intent(ACTION).setPackage(Anki.PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return true;
-        } catch (RuntimeException e) {
-            return false;
+        String pkg = new Prefs(context).ankiPackage();
+        String[] actions = pkg.equals(Anki.PACKAGE)
+                ? new String[] {ACTION}
+                : new String[] {pkg + ".DO_SYNC", ACTION};
+        for (String action : actions) {
+            try {
+                context.startActivity(new Intent(action).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return true;
+            } catch (RuntimeException ignored) { }
         }
+        return false;
     }
 
     private static boolean online(Context context) {

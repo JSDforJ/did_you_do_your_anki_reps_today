@@ -2,6 +2,11 @@
     xmlns:tools="http://schemas.android.com/tools">
     <queries>
         <package android:name="com.ichi2.anki" />
+        <!-- Known alternative AnkiDroid package ids (custom builds/forks). -->
+        <package android:name="com.ichi2.anki.debug" />
+        <package android:name="com.ichi2.anki.beta" />
+        <package android:name="com.ichi2.anki.alpha" />
+        <package android:name="com.ichi2.anki.parallel" />
         <!-- To list apps that can be chosen for "Apps and websites". -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -10,6 +15,10 @@
     </queries>
 
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="com.ichi2.anki.debug.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="com.ichi2.anki.beta.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="com.ichi2.anki.alpha.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="com.ichi2.anki.parallel.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

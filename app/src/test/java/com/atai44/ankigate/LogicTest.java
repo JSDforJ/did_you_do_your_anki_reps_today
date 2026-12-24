@@ -90,6 +90,15 @@ public class LogicTest {
         assertTrue(Anki.refreshesAfterOutsideAnswers(""));
     }
 
+    @Test public void customAnkiAppIdsAreValidated() {
+        assertTrue(Anki.validPackage("com.ichi2.anki"));
+        assertTrue(Anki.validPackage("org.example.anki_fork"));
+        assertFalse(Anki.validPackage("anki"));
+        assertFalse(Anki.validPackage("com..anki"));
+        assertFalse(Anki.validPackage(""));
+        assertFalse(Anki.validPackage(null));
+    }
+
     @Test public void intervalsCanBeFractionsOfAMinute() {
         assertEquals("1 card every 0.5 min", new Prefs.Target(false, "a", "A", 0.5, 1).modeLabel());
         assertEquals("3 cards every 15 min", new Prefs.Target(false, "a", "A", 15, 3).modeLabel());

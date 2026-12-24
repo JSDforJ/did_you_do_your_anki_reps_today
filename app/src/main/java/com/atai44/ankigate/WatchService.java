@@ -58,7 +58,7 @@ public class WatchService extends AccessibilityService {
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         // AnkiDroid coming up must find the last answer already saved.
-        if (event.getPackageName() != null && Anki.PACKAGE.contentEquals(event.getPackageName())) GateService.saveHeld();
+        if (event.getPackageName() != null && prefs.ankiPackage().contentEquals(event.getPackageName())) GateService.saveHeld();
         look();
         check();
     }
@@ -78,7 +78,7 @@ public class WatchService extends AccessibilityService {
         if (root == null || root.getPackageName() == null) return null;
         String pkg = root.getPackageName().toString();
         if (pkg.equals(getPackageName()) || pkg.equals("com.android.systemui")) return null;
-        if (pkg.equals(Anki.PACKAGE) && Sync.popup()) return null;   // our sync brought it up: the app wasn't left
+        if (pkg.equals(prefs.ankiPackage()) && Sync.popup()) return null;   // our sync brought it up: the app wasn't left
         Sync.popupGone();   // any other app in front means AnkiDroid's sync screen is gone
         if (!pkg.equals(foreground)) {
             foreground = pkg;

@@ -84,13 +84,15 @@ public class MainActivity extends Activity {
 
         // Each step returns early so only the next thing to do is shown.
         if (!anki.installed()) {
+            ankiApp();
             action("Install AnkiDroid", () -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Anki.PACKAGE)),
                     new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + Anki.PACKAGE))));
             disableIfOn();
             return;
         }
         if (!anki.hasPermission()) {
-            action("Allow AnkiDroid access", () -> requestPermissions(new String[] {Anki.PERMISSION}, 1));
+            ankiApp();
+            action("Allow " + anki.label() + " access", () -> requestPermissions(new String[] {anki.permission()}, 1));
             disableIfOn();
             return;
         }
@@ -103,11 +105,12 @@ public class MainActivity extends Activity {
         try {
             decks = anki.decks();
         } catch (RuntimeException e) {
-            text("Can't reach AnkiDroid", 17);
-            action("Open AnkiDroid", () -> {
-                Intent i = getPackageManager().getLaunchIntentForPackage(Anki.PACKAGE);
+            text("Can't reach " + anki.label(), 17);
+            action("Open " + anki.label(), () -> {
+                Intent i = getPackageManager().getLaunchIntentForPackage(anki.packageName());
                 if (i != null) startActivity(i);
             });
+            ankiApp();
             return;
         }
 
@@ -115,6 +118,7 @@ public class MainActivity extends Activity {
         targets();
 
         header("Cards");
+        ankiApp();
         toggle("Show intervals", prefs.showIntervals(), prefs::setShowIntervals);
         String[] grades = {"Again", "Hard", "Good", "Easy"};
         boolean[] offered = prefs.answerButtons();
@@ -136,8 +140,8 @@ public class MainActivity extends Activity {
         toggle("Sync with AnkiWeb", prefs.sync(), prefs::setSync);
         media();
         if (!Anki.refreshesAfterOutsideAnswers(anki.version())) {
-            action("Update AnkiDroid (" + anki.version() + " doesn't notice outside reviews)", () -> open(
-                    new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Anki.PACKAGE)),
+            action("Update " + anki.label() + " (" + anki.version() + " doesn't notice outside reviews)", () -> open(
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + anki.packageName())),
                     new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ankidroid/Anki-Android/releases/latest"))));
         }
         appearance();
@@ -466,13 +470,79 @@ public class MainActivity extends Activity {
         return form;
     }
 
+    /** Which Anki app to talk to: installed compatible apps, or a custom package id. */
+    private void ankiApp() {
+        row("Anki app", anki.label(), null, this::pickAnkiApp);
+    }
+
+    private void pickAnkiApp() {
+        PackageManager pm = getPackageManager();
+        List<String> installed = Anki.installedPackages(this);
+        ArrayList<String[]> choices = new ArrayList<>();   // {label, package}
+        for (String pkg : installed) {
+            String label;
+            try { label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(); }
+            catch (PackageManager.NameNotFoundException e) { label = pkg; }
+            choices.add(new String[] {label.equals(pkg) ? pkg : label + " (" + pkg + ")", pkg});
+        }
+        choices.add(new String[] {"Custom app id…", ""});
+        ArrayAdapter<String[]> adapter = new ArrayAdapter<String[]>(this, android.R.layout.simple_list_item_1, choices) {
+            @Override public View getView(int position, View convert, android.view.ViewGroup parent) {
+                TextView v = (TextView) super.getView(position, convert, parent);
+                String[] choice = getItem(position);
+                v.setText((choice[1].equals(anki.packageName()) ? "✓ " : "") + choice[0]);
+                return v;
+            }
+        };
+        new AlertDialog.Builder(this).setTitle("Anki app")
+                .setAdapter(adapter, (d, which) -> {
+                    String pkg = choices.get(which)[1];
+                    if (pkg.isEmpty()) customAnkiApp();
+                    else chooseAnkiApp(pkg);
+                })
+                .show();
+    }
+
+    private void customAnkiApp() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setSingleLine(true);
+        input.setHint(Anki.PACKAGE);
+        input.setText(anki.packageName());
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(input);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Custom app id").setView(box)
+                .setPositiveButton("Save", (d, w) -> chooseAnkiApp(input.getText().toString().trim()))
+                .setNegativeButton("Cancel", null)
+                .show();
+        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setEnabled(Anki.validPackage(input.getText().toString().trim()));
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) { save.setEnabled(Anki.validPackage(s.toString().trim())); }
+        });
+    }
+
+    private void chooseAnkiApp(String pkg) {
+        prefs.setAnkiPackage(pkg);
+        anki = new Anki(this);
+        if (prefs.enabled()) {   // the review screen reads the app when the service starts
+            GateService.stop(this);
+            GateService.start(this);
+        }
+        Progress.refresh(this, null);
+        draw();
+    }
+
     private void pickApp() {
         PackageManager pm = getPackageManager();
         List<ResolveInfo> apps = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
         ArrayList<String[]> choices = new ArrayList<>();   // {label, package}
         for (ResolveInfo r : apps) {
             String pkg = r.activityInfo.packageName;
-            if (pkg.equals(getPackageName()) || pkg.equals(Anki.PACKAGE)) continue;
+            if (pkg.equals(getPackageName()) || pkg.equals(anki.packageName())) continue;
             choices.add(new String[] {r.loadLabel(pm).toString(), pkg});
         }
         choices.sort((a, b) -> a[0].compareToIgnoreCase(b[0]));

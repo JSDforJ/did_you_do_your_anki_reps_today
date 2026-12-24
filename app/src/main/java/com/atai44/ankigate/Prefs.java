@@ -14,6 +14,17 @@ final class Prefs {
     boolean enabled() { return p.getBoolean("enabled", false); }
     void setEnabled(boolean on) { p.edit().putBoolean("enabled", on).apply(); }
 
+    /** Package id of the Anki app to talk to (AnkiDroid by default, or a fork/custom build). */
+    String ankiPackage() {
+        String id = p.getString("anki_package", Anki.PACKAGE);
+        return id == null || id.trim().isEmpty() ? Anki.PACKAGE : id.trim();
+    }
+    void setAnkiPackage(String id) {
+        id = id == null ? "" : id.trim();
+        if (id.isEmpty() || id.equals(Anki.PACKAGE)) p.edit().remove("anki_package").apply();
+        else p.edit().putString("anki_package", id).apply();
+    }
+
     /** The setting is off until the user turns it on. */
     static final boolean SYNC_DEFAULT = false;
 

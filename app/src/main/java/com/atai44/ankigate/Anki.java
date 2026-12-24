@@ -18,7 +18,8 @@ final class Anki {
     static final String PERMISSION = PACKAGE + ".permission.READ_WRITE_DATABASE";
     /** Known ids offered alongside any other installed app that exposes the flashcards provider. */
     private static final String[] KNOWN_PACKAGES = {
-            PACKAGE, PACKAGE + ".debug", PACKAGE + ".beta", PACKAGE + ".alpha", PACKAGE + ".parallel"
+            PACKAGE, PACKAGE + ".debug", PACKAGE + ".beta", PACKAGE + ".alpha", PACKAGE + ".parallel",
+            "io.github.pedrubik2000.kuma3"
     };
 
     static final class Deck {

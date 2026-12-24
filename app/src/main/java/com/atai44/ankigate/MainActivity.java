@@ -92,7 +92,20 @@ public class MainActivity extends Activity {
         }
         if (!anki.hasPermission()) {
             ankiApp();
-            action("Allow " + anki.label() + " access", () -> requestPermissions(new String[] {anki.permission()}, 1));
+            if (declares(anki.permission())) {
+                action("Allow " + anki.label() + " access", () -> requestPermissions(new String[] {anki.permission()}, 1));
+            } else {
+                // Android can only prompt for permissions declared in our manifest. Known AnkiDroid
+                // forks are declared in AndroidManifest.xml; arbitrary ids with their own permission
+                // name can't be granted by a build that wasn't compiled with that permission.
+                action("Allow " + anki.label() + " access", () -> new AlertDialog.Builder(this)
+                        .setTitle("Permission needed")
+                        .setMessage(anki.label() + " requires the permission \"" + anki.permission()
+                                + "\". This build of Anki Jail can only request permissions it declares in its manifest. "
+                                + "Choose a supported AnkiDroid build or a fork that keeps AnkiDroid's permission name.")
+                        .setPositiveButton("OK", null)
+                        .show());
+            }
             disableIfOn();
             return;
         }
@@ -468,6 +481,15 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(8), dp(24), 0);
         return form;
+    }
+
+    /** Whether this build's manifest declares this permission, so Android can prompt for it. */
+    private boolean declares(String permission) {
+        try {
+            String[] requested = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS).requestedPermissions;
+            if (requested != null) for (String p : requested) if (permission.equals(p)) return true;
+        } catch (PackageManager.NameNotFoundException ignored) { }
+        return false;
     }
 
     /** Which Anki app to talk to: installed compatible apps, or a custom package id. */

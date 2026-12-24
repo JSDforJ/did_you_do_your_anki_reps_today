@@ -7,6 +7,7 @@
         <package android:name="com.ichi2.anki.beta" />
         <package android:name="com.ichi2.anki.alpha" />
         <package android:name="com.ichi2.anki.parallel" />
+        <package android:name="io.github.pedrubik2000.kuma3" />
         <!-- To list apps that can be chosen for "Apps and websites". -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -19,6 +20,7 @@
     <uses-permission android:name="com.ichi2.anki.beta.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="com.ichi2.anki.alpha.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="com.ichi2.anki.parallel.permission.READ_WRITE_DATABASE" />
+    <uses-permission android:name="io.github.pedrubik2000.kuma3.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
